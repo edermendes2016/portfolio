@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-pt="Um Pix que não duplica: idempotência, devolução e auditoria | Eder Mendes Amaral">Idempotent Pix: no double payments, refunds and audit trail | Eder Mendes Amaral</title>
+  <meta name="description" content="How to make a Pix-style payment impossible to duplicate, how to refund a wrong transfer, and how to keep an audit trail.">
+  <meta name="author" content="Eder Mendes Amaral">
+  <link rel="canonical" href="https://edermendes2016.github.io/portfolio/blog/posts/pix-idempotente.html">
+  <meta name="theme-color" content="#1f6feb">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Idempotent Pix: no double payments, refunds and audit trail | Eder Mendes Amaral">
+  <meta property="og:description" content="How to make a Pix-style payment impossible to duplicate, how to refund a wrong transfer, and how to keep an audit trail.">
+  <meta property="og:url" content="https://edermendes2016.github.io/portfolio/blog/posts/pix-idempotente.html">
+  <meta property="og:image" content="https://edermendes2016.github.io/portfolio/assets/img/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://edermendes2016.github.io/portfolio/assets/img/og-image.png">
+  <link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../../assets/css/style.css">
+  <script>try{var t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+  <meta property="article:published_time" content="2026-12-01">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BlogPosting","headline":"Idempotent Pix: no double payments, refunds and audit trail","datePublished":"2026-12-01","author":{"@type":"Person","name":"Eder Mendes Amaral","url":"https://edermendes2016.github.io/portfolio/"}}</script>
+</head>
+<body>
+  <a class="skip-link" href="#main" data-pt="Pular para o conteúdo">Skip to content</a>
+
+  <header class="site-header">
+    <nav class="nav" aria-label="Main">
+      <a class="brand" href="../../">Eder Mendes Amaral</a>
+      <ul class="nav-links">
+        <li><a href="../../#about" data-pt="Sobre">About</a></li>
+        <li><a href="../../#projects" data-pt="Projetos">Projects</a></li>
+        <li><a href="../../#experience" data-pt="Experiência">Experience</a></li>
+        <li><a href="../../#skills" data-pt="Habilidades">Skills</a></li>
+        <li><a href="../../blog/" aria-current="page">Blog</a></li>
+      </ul>
+      <button class="icon-btn lang-toggle" type="button" lang="pt-BR" aria-label="Ver em português" title="Ver em português">PT</button>
+      <button class="icon-btn theme-toggle" type="button" aria-label="Toggle theme">
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      </button>
+      <button class="icon-btn menu-toggle" type="button" aria-label="Open menu" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      </button>
+    </nav>
+  </header>
+  <main id="main" class="article">
+    <a class="back" href="../" data-pt="← Todos os posts">← All posts</a>
+    <article>
+      <h1 data-pt="Um Pix que não duplica: idempotência, devolução e auditoria">Idempotent Pix: no double payments, refunds and an audit trail</h1>
+      <div class="post-meta" data-pt="&lt;time datetime=&quot;2026-12-01&quot;&gt;1 dez 2026&lt;/time&gt; · 6 min de leitura"><time datetime="2026-12-01">Dec 1, 2026</time> · 6 min read</div>
+      <p data-pt="Você toca em &quot;Pagar&quot;, o app trava, você toca de novo. Saiu um Pix ou dois? A rede mente: a resposta se perde, o cliente HTTP tenta de novo sozinho, um clique duplo dispara duas vezes. Este post fala do projeto que construí para que essa pergunta não tenha resposta errada.">You tap &quot;Pay&quot;, the app freezes, you tap again. Did one Pix leave, or two? Networks lie: a response gets lost, the HTTP client retries on its own, a double click fires twice. This post is about the project I built to make that question impossible to get wrong.</p>
+      <h2 data-pt="A chave está na mesma transação que move o dinheiro">The key is in the same transaction as the money</h2>
+      <p data-pt="Cada cliente envia uma Idempotency-Key em cada transferência. O servidor grava essa chave no Postgres dentro da mesma transação que debita, credita e escreve o ledger. Ou tudo é commitado, ou nada é. Duas requisições idênticas que chegam juntas são serializadas pelo índice único: a segunda espera e recebe a mesma resposta.">Each client sends an Idempotency-Key with every transfer. The server stores that key in Postgres inside the same transaction that debits, credits and writes the ledger. Either all of it commits or none of it does, so there is no state where money moved but the key is missing. Two identical requests arriving at once are serialized by the unique index: the second waits, then gets the same answer.</p>
+      <p data-pt="Dois detalhes importam. O corpo da requisição é hasheado, então reutilizar uma chave com outro valor retorna 422 e vira evento de segurança. E erros de negócio também são idempotentes: a retentativa de um pagamento recusado recebe a mesma recusa.">Two details matter. The request body is hashed, so reusing a key with a different amount returns 422 and is logged as a security event. And business errors are idempotent too: a retry of a rejected payment gets the same rejection.</p>
+      <h2 data-pt="Testando sob pressão">Testing it under pressure</h2>
+      <p data-pt="Um teste com um cliente bem-comportado não prova nada. Escrevi um teste de carga com Locust com clientes que se comportam mal: retentativas após timeout, cinco requisições idênticas disparadas juntas, chaves reutilizadas com valores diferentes. Em 45 segundos com 200 usuários simulados, foram 38 mil requisições, cerca de 2 mil retentativas absorvidas e 121 reutilizações de chave recusadas. No fim, um script confere que a soma de todos os saldos é exatamente a do início, centavo por centavo.">A test with one polite client proves nothing. I wrote a Locust load test with clients that behave badly: retries after timeouts, five identical requests fired at once, keys reused with different values. In 45 seconds with 200 simulated users it sent 38 thousand requests, absorbed about 2 thousand retries and rejected 121 key reuses. At the end, a script checks that the sum of all balances is exactly what it was at the start, to the cent.</p>
+      <p data-pt="O teste de carga achou dois bugs reais que os testes unitários não pegaram: uma corrida quando vários workers criavam as contas ao mesmo tempo, e um pool de conexões maior do que o Postgres aceitava.">The load test found two real bugs that unit tests missed: a race when several workers seeded accounts at once, and a connection pool larger than Postgres allowed.</p>
+      <h2 data-pt="Enviado para a pessoa errada: devolução e auditoria">Sent to the wrong person: refunds and the audit trail</h2>
+      <p data-pt="O projeto inclui uma devolução simplificada no estilo MED. Um pedido coloca um bloqueio cautelar no saldo de quem recebeu. Um analista aprova, e o dinheiro volta como um novo lançamento REFUND; a transferência original nunca é editada. As tabelas de ledger e auditoria são somente de inserção, garantido por triggers no banco. Cada evento também entra numa cadeia de hashes SHA3-256, então alterar um registro antigo quebra todos os hashes seguintes. Há um teste que desliga o trigger, altera um valor e mostra o verificador pegando a alteração.">The project includes a simplified MED-style refund. A request places a precautionary hold on the receiver balance. An analyst approves, and the money comes back as a new REFUND entry; the original transfer is never edited. The ledger and audit tables are append-only, enforced by database triggers. Every event also goes into a SHA3-256 hash chain, so changing an old record breaks every hash after it. There is a test that disables the trigger, edits a value, and shows the verifier catching it.</p>
+      <h2 data-pt="Pós-quântico, sem exagero">Post-quantum, without the hype</h2>
+      <p data-pt="Não existe hash que computador quântico nenhum jamais quebre. O que existe é conhecer as ameaças. Hashes e AES-256 aguentam: o Grover só reduz a força efetiva pela metade. RSA e curvas elípticas são o problema real (Shor), então o load balancer da AWS usa uma política TLS com troca de chaves híbrida pós-quântica, e as assinaturas de auditoria foram desenhadas para ML-DSA via KMS.">There is no hash that no quantum computer can ever break. What exists is knowing the threats. Hashes and AES-256 hold up: Grover only halves their effective strength. RSA and elliptic curves are the real problem (Shor), so the AWS load balancer uses a TLS policy with hybrid post-quantum key exchange, and the audit signatures are designed for ML-DSA through KMS.</p>
+      <h2 data-pt="Sem portas abertas, sem chaves SSH">No open ports, no SSH keys</h2>
+      <p data-pt="O esboço em Terraform roda ECS Fargate em subnets privadas sem rota para a internet, acessa serviços AWS por VPC endpoints e expõe só a porta 443 atrás de um WAF. Para inspecionar um container, usa-se ECS Exec pelo SSM, com permissão por IAM e sessão registrada. Não há porta 22 em nenhum security group.">The Terraform sketch runs ECS Fargate in private subnets with no internet route, reaches AWS services through VPC endpoints, and exposes only port 443 behind a WAF. To inspect a container, you use ECS Exec through SSM, with IAM permissions and session logs. There is no port 22 in any security group.</p>
+      <h2 data-pt="O Oráculo">The Oracle</h2>
+      <p data-pt="A última peça é um agente inspirado no Oráculo de Matrix. Ele lê o log de auditoria como um outbox transacional e aplica regras simples: conta enviando Pix rápido demais, chaves reutilizadas, conta recebendo vários pedidos de devolução, o padrão clássico de conta laranja. Ações reversíveis, como limitar velocidade, ele aplica sozinho e com prazo de validade. Ações destrutivas, como bloquear uma conta, ele só propõe; uma pessoa aprova, e essa decisão também vai para a auditoria.">The last piece is an agent inspired by Matrix&#x27;s Oracle. It reads the audit log as a transactional outbox and applies simple rules: an account sending Pix too fast, keys being reused, an account receiving several refund requests, a classic mule-account pattern. Reversible actions, like throttling, it applies on its own with an expiry. Destructive actions, like blocking an account, it only proposes; a person approves, and that decision is audited too.</p>
+      <h2 data-pt="O que aprendi">What I learned</h2>
+      <ul><li data-pt="Idempotência é sobre onde fica a fronteira da transação, não um if antes de processar.">Idempotency is about where the transaction boundary is, not an if before processing.</li><li data-pt="Dinheiro é guardado em centavos inteiros e nunca é apagado; corrige-se com um novo lançamento.">Money is stored in integer cents and is never deleted; you fix it with a new entry.</li><li data-pt="Automatize o que é reversível; mantenha uma pessoa para o que não é.">Automate what is reversible; keep a human for what is not.</li></ul>
+      <p data-pt="O código está no &lt;a href=&quot;https://github.com/edermendes2016/pix-idempotente&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;&gt;GitHub&lt;/a&gt;, com uma wiki que cobre arquitetura, decisões e como rodar com docker compose up.">The code is on <a href="https://github.com/edermendes2016/pix-idempotente" target="_blank" rel="noopener">GitHub</a>, with a wiki covering the architecture, the decisions and how to run it with docker compose up.</p>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="inner">
+      <ul class="footer-follow">
+        <li><strong data-pt="Siga:">Follow:</strong></li>
+        <li><a href="https://www.linkedin.com/in/eder-mendes-amaral/" target="_blank" rel="noopener"><svg class="ico-linkedin" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.45 20.45h-3.56v-5.57c0-1.33-.02-3.04-1.85-3.04-1.85 0-2.14 1.45-2.14 2.94v5.67H9.35V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.46v6.28zM5.34 7.43a2.06 2.06 0 1 1 0-4.13 2.06 2.06 0 0 1 0 4.13zM7.12 20.45H3.56V9h3.56v11.45zM22.22 0H1.77C.79 0 0 .77 0 1.73v20.54C0 23.23.79 24 1.77 24h20.45c.98 0 1.78-.77 1.78-1.73V1.73C24 .77 23.2 0 22.22 0z"/></svg>LinkedIn</a></li>
+        <li><a href="https://github.com/edermendes2016" target="_blank" rel="noopener"><svg class="ico-github" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-6 0-1.2.5-2.3 1.3-3.1-.2-.4-.6-1.6 0-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.6 18.3 5 18.3 5c.6 1.6.2 2.8.1 3.2.8.8 1.3 1.9 1.3 3.1 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg>GitHub</a></li>
+        <li><a href="../../blog/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>Blog</a></li>
+      </ul>
+      <p class="footer-copy">© <span id="year">2026</span> Eder Mendes Amaral</p>
+    </div>
+  </footer>
+  <script src="../../assets/js/main.js"></script>
+  <script src="../../assets/js/effects.js"></script>
+</body>
+</html>
